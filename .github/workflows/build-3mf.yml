@@ -1,0 +1,43 @@
+name: Newtonium 3D Print Builder
+on:
+  workflow_dispatch:
+    inputs:
+      project_name:
+        required: true
+        default: "coaster-ornament"
+      scad_code:
+        required: false
+        default: "cube([20,20,20]);"
+      guide_md:
+        required: false
+        default: "# Assembly Guide\nPrint parts and snap together."
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenSCAD & Python 3MF tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y openscad python3-pip
+          pip install --break-system-packages trimesh numpy lxml
+      - name: Generate parts & pack 3MF + guide
+        run: |
+          mkdir -p out
+          printf "%s\n" "${{ inputs.scad_code }}" > out/model.scad
+          printf "%s\n" "${{ inputs.guide_md }}" > out/ASSEMBLY_GUIDE.md
+          openscad -o out/part_base.stl --D 'part="base";' out/model.scad || openscad -o out/part_base.stl out/model.scad
+          python3 - <<'EOF'
+          import trimesh, zipfile, os
+          mesh = trimesh.load("out/part_base.stl")
+          mesh.export("out/part_base.3mf")
+          with zipfile.ZipFile(f"out/${{ inputs.project_name }}.3mf.zip", "w") as zf:
+              zf.write("out/part_base.3mf", arcname="part_base.3mf")
+              zf.write("out/ASSEMBLY_GUIDE.md", arcname="ASSEMBLY_GUIDE.md")
+              zf.write("out/model.scad", arcname="model.scad")
+          EOF
+      - name: Upload 3MF package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.project_name }}-3mf-pack
+          path: out/*.zip
